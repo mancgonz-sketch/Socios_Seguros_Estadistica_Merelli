@@ -139,7 +139,7 @@
 </div>
 
 <header>
-  <div class="eyebrow">ACA · Producción de Socios y Seguros <span id="versionBadge" style="opacity:.7;font-weight:600;">· v1.18</span></div>
+  <div class="eyebrow">ACA · Producción de Socios y Seguros <span id="versionBadge" style="opacity:.7;font-weight:600;">· v1.19</span></div>
   <h1 id="pageTitle">Cartera y Cobranzas — Nacional</h1>
   <p id="headerSub">Evolución de cartera de socios, por gerencia divisional u oficina individual — más la situación actual de débito, mora y seguro.</p>
   <div class="tabs">
@@ -278,7 +278,7 @@
 <footer>
   <span id="footerCartera">Evolución de cartera: cargando...</span>
   Cobranzas: se muestra el mes más nuevo guardado en tu planilla de Google Sheets, comparado contra el mes anterior guardado.
-  <br>Versión 1.18 — los archivos exportados ya no reutilizan códigos guardados de sesiones anteriores; siempre piden la matrícula de nuevo, cada vez que se abren.
+  <br>Versión 1.19 — el registro de accesos ahora muestra un cuadro por gerencia / divisional, ordenado de mayor a menor, con habilitados y % que accedió. Versión 1.18 — los archivos exportados ya no reutilizan códigos guardados de sesiones anteriores; siempre piden la matrícula de nuevo, cada vez que se abren.
 </footer>
 
 <script>
@@ -804,6 +804,37 @@ function buildSampleData() {
   return { comparativa, groups };
 }
 
+/* ---- Cuadro de accesos por gerencia / divisional ---- */
+const HABILITADOS_POR_GERENCIA = {
+  'DIVISIONAL CAP Y GBA': 163, 'DIVISIONAL CORDOBA': 63, 'DIVISIONAL MAR DEL PLATA': 66, 'DIVISIONAL NEUQUEN': 22,
+  'DIVISIONAL ROSARIO': 40, 'DIVISIONAL TRELEW': 30, 'DIVISIONAL TUCUMAN': 24, 'SERVICIOS AL SOCIO Y ACANET': 17, 'SISTEMAS': 1, '(sin gerencia)': 3
+};
+function renderCuadroGerencias(log) {
+  const norm = g => { const t = String(g || '').trim(); return t && t !== 'null' ? t : '(sin gerencia)'; };
+  const porG = {};
+  Object.keys(HABILITADOS_POR_GERENCIA).forEach(g => { porG[g] = { gerencia: g, habilitados: HABILITADOS_POR_GERENCIA[g], accesos: 0, personas: new Set(), ultima: null }; });
+  log.forEach(r => {
+    const g = norm(r['Gerencia']);
+    if (!porG[g]) porG[g] = { gerencia: g, habilitados: 0, accesos: 0, personas: new Set(), ultima: null };
+    porG[g].accesos++;
+    porG[g].personas.add(String(r['Matrícula'] || r['Nombre y Apellido'] || ''));
+    const f = new Date(r['Fecha y hora']);
+    if (!isNaN(f) && (!porG[g].ultima || f > porG[g].ultima)) porG[g].ultima = f;
+  });
+  const filas = Object.values(porG).sort((a, b) => (b.accesos - a.accesos) || (b.personas.size - a.personas.size));
+  const max = Math.max(1, ...filas.map(f => f.accesos));
+  const totAcc = filas.reduce((s, f) => s + f.accesos, 0), totPers = filas.reduce((s, f) => s + f.personas.size, 0), totHab = filas.reduce((s, f) => s + f.habilitados, 0);
+  const fill = (n, color) => { const w = Math.round(n / max * 100); return `style="text-align:right;background:linear-gradient(to right, ${color} ${w}%, transparent ${w}%);"`; };
+  let html = '<div style="font-size:12px;font-weight:700;color:var(--navy);margin:4px 0 6px;">Accesos por gerencia / divisional (de mayor a menor)</div>';
+  html += '<table class="comp"><tr><th>#</th><th>Gerencia / Divisional</th><th>Accesos</th><th>Personas que accedieron</th><th>Habilitados</th><th>% de habilitados que accedió</th><th>Último acceso</th></tr>';
+  filas.forEach((f, i) => {
+    const pct = f.habilitados ? Math.round(f.personas.size / f.habilitados * 100) + '%' : '—';
+    html += `<tr><td>${f.accesos ? i + 1 : '—'}</td><td>${f.gerencia}</td><td ${fill(f.accesos, '#a9c4e8')}><b>${f.accesos}</b></td><td style="text-align:right;">${f.personas.size}</td><td style="text-align:right;">${f.habilitados || '—'}</td><td style="text-align:right;">${pct}</td><td>${f.ultima ? f.ultima.toLocaleString('es-AR') : 'sin accesos'}</td></tr>`;
+  });
+  html += `<tr style="font-weight:700;background:#eef1f6;"><td></td><td>Total</td><td style="text-align:right;">${totAcc}</td><td style="text-align:right;">${totPers}</td><td style="text-align:right;">${totHab}</td><td style="text-align:right;">${totHab ? Math.round(totPers / totHab * 100) + '%' : '—'}</td><td></td></tr></table>`;
+  return html;
+}
+
 /* ---- Registro de accesos a los archivos exportados ---- */
 document.getElementById('btnLoadAccessLog')?.addEventListener('click', async () => {
   const statusEl = document.getElementById('accessLogStatus');
@@ -838,7 +869,8 @@ document.getElementById('btnLoadAccessLog')?.addEventListener('click', async () 
       if (!porMatricula[key].ultima || fecha > porMatricula[key].ultima) porMatricula[key].ultima = fecha;
     });
     const filas = Object.values(porMatricula).sort((a,b) => b.count - a.count);
-    let html = '<table class="comp"><tr><th>Matrícula</th><th>Nombre y Apellido</th><th>Dependencia</th><th>Gerencia</th><th>Accesos</th><th>Último acceso</th><th>Archivo(s)</th></tr>';
+    let html = renderCuadroGerencias(log) + '<div style="font-size:12px;font-weight:700;color:var(--navy);margin:16px 0 6px;">Detalle por persona (de mayor a menor)</div>';
+    html += '<table class="comp"><tr><th>Matrícula</th><th>Nombre y Apellido</th><th>Dependencia</th><th>Gerencia</th><th>Accesos</th><th>Último acceso</th><th>Archivo(s)</th></tr>';
     filas.forEach(info => {
       html += `<tr><td>${info.matricula || '—'}</td><td>${info.nombre}</td><td>${info.dependencia || '—'}</td><td>${info.gerencia || '—'}</td><td>${info.count}</td><td>${info.ultima ? info.ultima.toLocaleString('es-AR') : '—'}</td><td>${[...info.archivos].join(', ')}</td></tr>`;
     });
